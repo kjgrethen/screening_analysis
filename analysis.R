@@ -2994,7 +2994,7 @@ dat_model_ST %>%
     pred = predict(gam_bin_ST, ., type = "response") %>% 
       as.vector()
   ) |> 
-  ggplot(aes(pred, bats_present)) +
+  ggplot(aes(pred, ENV)) +
   geom_bin2d(binwidth = 0.1) +
   stat_summary_bin(fun.data = mean_se) +
   geom_abline(slope = 1, intercept = 0, color = "firebrick") +
