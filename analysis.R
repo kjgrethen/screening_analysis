@@ -22,7 +22,7 @@ set.seed(42)
 rm(list = ls())
 
 #load data
-load("dat_model 10.RData")
+load("dat_model 12.RData")
 dat_model = as.data.table(dat_model)
 
 dat_model[, unique_deployment := as.factor(unique_deployment)]
@@ -85,6 +85,16 @@ ggplot(data = dat_model, aes(julian_day, bats_present))+
 
 #### Descriptives ############
 
+dat_model[, any(bats_present == 1), by = .(date)][, sum(V1)]
+dat_model[, length(unique(date))]
+
+dat_model[, any(ENV == 1), by = .(date)][, sum(V1)]
+dat_model[, any(Pnat == 1), by = .(date)][, sum(V1)]
+dat_model[, any(Ppyg == 1), by = .(date)][, sum(V1)]
+dat_model[, any(Ppip == 1), by = .(date)][, sum(V1)]
+
+
+area_tot = dat_model[, .N, by = area][order(area),]
 aggr = dat_model[bats_present == 1, .(all_bats = .N), by = (area)][order(area),]
 
 aggr[, ENV := dat_model[ENV == 1, .N, by = (area)][order(area),N]]
@@ -93,8 +103,9 @@ aggr[, Ppyg := dat_model[Ppyg == 1, .N, by = (area)][order(area),N]]
 aggr[, Ppip := dat_model[, .(N = sum(Ppip == 1)), by = (area)][order(area),N]]
 aggr
 
-aggr_s = dat_model[bats_present == 1, .(all_bats = .N), by = .(area, season)][order(area, season),]
+aggr_s = dat_model[, .(tot_days = length(unique(date))), by = .(area, season)][order(area, season),]
 
+aggr_s[, all_bats := dat_model[, .(N = sum(bats_present == 1)), by = .(area, season)][order(area, season),N]]
 aggr_s[, ENV := dat_model[, .(N = sum(ENV == 1)), by = .(area, season)][order(area, season),N]]
 aggr_s[, Pnat := dat_model[,.(N = sum(Pnat == 1)), by = .(area, season)][order(area, season),N]]
 aggr_s[, Ppyg := dat_model[,.(N = sum(Ppyg == 1)), by = .(area, season)][order(area, season),N]]
@@ -203,6 +214,13 @@ fv <- merge(fv, range_dat, by = "area", all.x = TRUE)
 fv_trimmed <- fv[julian_day >= min_day & julian_day <= max_day]
 
 All_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
+  # ADD VERTICAL DASHED LINES:
+  geom_vline(
+    xintercept = c(135.5, 227.5),  
+    linetype = "dashed",
+    color = "grey",
+    size = 0.5
+  )+
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
   geom_line(size = 0.7) +
   scale_y_continuous(
@@ -219,7 +237,7 @@ All_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        #breaks = c(1, 10, 100, 500),
                        option = "viridis",
@@ -230,6 +248,7 @@ All_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
     panel.grid = element_blank(),
     panel.border = element_rect(color = "black", fill = NA),
   )
+  
 
 ggsave(
   filename = "plots/All_days.pdf",   
@@ -273,7 +292,7 @@ formula_s <- bats_present ~
 gam_bin_s <- bam(formula_s,
                family = binomial, 
                data = dat_model, 
-               #method = "fREML",
+               method = "fREML",
                discrete = T, # Uses a fast approximation method (good for large data)
                control = gam.control(trace = T), #for console output
                #select = TRUE # to shrink terms that aren"t helping to zero
@@ -348,7 +367,7 @@ All_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -413,7 +432,7 @@ All_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)
     binwidth = c(1, 0.05), #1 bin = 1 m/s
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -466,7 +485,7 @@ formula_E <- ENV ~
 gam_bin_ENV <- bam(formula_E,
                family = binomial, 
                data = dat_model, 
-               #method = "fREML",
+               method = "fREML",
                discrete = T, # Uses a fast approximation method (good for large data)
                control = gam.control(trace = T), #for console output
                #select = TRUE # to shrink terms that aren't helping to zero
@@ -533,6 +552,13 @@ fv_trimmed <- fv[julian_day >= min_day & julian_day <= max_day]
 
 
 ENV_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
+  # ADD VERTICAL DASHED LINES:
+  geom_vline(
+    xintercept = c(135.5, 227.5),  
+    linetype = "dashed",
+    color = "grey",
+    size = 0.5
+  )+
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
   geom_line(size = 0.7) +
   scale_y_continuous(
@@ -549,7 +575,7 @@ ENV_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        #breaks = c(1, 10, 100, 500),
                        option = "viridis",
@@ -603,7 +629,7 @@ formula_Es <- ENV ~
 gam_bin_ENVs <- bam(formula_Es,
                  family = binomial, 
                  data = dat_model, 
-                 #method = "fREML",
+                 method = "fREML",
                  discrete = T, # Uses a fast approximation method (good for large data)
                  control = gam.control(trace = T), #for console output
                  #select = TRUE # to shrink terms that aren"t helping to zero
@@ -679,7 +705,7 @@ ENV_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -745,7 +771,7 @@ ENV_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -758,7 +784,7 @@ ENV_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)
   )
 
 ggsave(
-  filename = "plots/ENV_season_distance_test.pdf",   
+  filename = "plots/ENV_season_distance.pdf",   
   plot = ENV_season_distance,             
   device = cairo_pdf,          # high-quality PDF rendering
   width = 25,                  
@@ -796,7 +822,7 @@ formula_P <- Pnat ~
 gam_bin_Pnat <- bam(formula_P,
                family = binomial, 
                data = dat_model, 
-               #method = "fREML",
+               method = "fREML",
                discrete = T, # Uses a fast approximation method (good for large data)
                control = gam.control(trace = T), #for console output
                #select = TRUE # to shrink terms that aren't helping to zero
@@ -863,6 +889,13 @@ fv_trimmed <- fv[julian_day >= min_day & julian_day <= max_day]
 
 
 Pnat_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
+  # ADD VERTICAL DASHED LINES:
+  geom_vline(
+    xintercept = c(135.5, 227.5),  
+    linetype = "dashed",
+    color = "grey",
+    size = 0.5
+  )+
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
   geom_line(size = 0.7) +
   scale_y_continuous(
@@ -879,7 +912,7 @@ Pnat_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        #breaks = c(1, 10, 100, 500),
                        option = "viridis",
@@ -934,7 +967,7 @@ formula_Ps <- Pnat ~
 gam_bin_Pnats <- bam(formula_Ps,
                  family = binomial, 
                  data = dat_model, 
-                 #method = "fREML",
+                 method = "fREML",
                  discrete = T, # Uses a fast approximation method (good for large data)
                  control = gam.control(trace = T), #for console output
                  #select = TRUE # to shrink terms that aren"t helping to zero
@@ -1009,7 +1042,7 @@ Pnat_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -1074,7 +1107,7 @@ Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -1125,7 +1158,7 @@ formula_Py <- Ppyg ~
 gam_bin_Ppyg <- bam(formula_Py,
                     family = binomial, 
                     data = dat_model, 
-                    #method = "fREML",
+                    method = "fREML",
                     discrete = T, # Uses a fast approximation method (good for large data)
                     control = gam.control(trace = T), #for console output
                     #select = TRUE # to shrink terms that aren't helping to zero
@@ -1191,6 +1224,13 @@ fv_trimmed <- fv[julian_day >= min_day & julian_day <= max_day]
 
 
 Ppyg_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
+  # ADD VERTICAL DASHED LINES:
+  geom_vline(
+    xintercept = c(135.5, 227.5),  
+    linetype = "dashed",
+    color = "grey",
+    size = 0.5
+  )+
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
   geom_line(size = 0.7) +
   scale_y_continuous(
@@ -1207,7 +1247,7 @@ Ppyg_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        #breaks = c(1, 10, 100, 500),
                        option = "viridis",
@@ -1220,7 +1260,7 @@ Ppyg_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
   )
 
 ggsave(
-  filename = "plots/Ppyg_days_test.pdf",   
+  filename = "plots/Ppyg_days.pdf",   
   plot = Ppyg_days,             
   device = cairo_pdf,          # high-quality PDF rendering
   width = 20,                  
@@ -1336,7 +1376,7 @@ Ppyg_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -1400,7 +1440,7 @@ Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -1451,7 +1491,7 @@ formula_Pi <- Ppip ~
 gam_bin_Ppip <- bam(formula_Pi,
                     family = binomial, 
                     data = dat_model, 
-                    #method = "fREML",
+                    method = "fREML",
                     discrete = T, # Uses a fast approximation method (good for large data)
                     control = gam.control(trace = T), #for console output
                     #select = TRUE # to shrink terms that aren't helping to zero
@@ -1517,6 +1557,13 @@ fv_trimmed <- fv[julian_day >= min_day & julian_day <= max_day]
 fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
 
 Ppip_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
+  # ADD VERTICAL DASHED LINES:
+  geom_vline(
+    xintercept = c(135.5, 227.5),  
+    linetype = "dashed",
+    color = "grey",
+    size = 0.5
+  )+
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
   geom_line(size = 0.7) +
   scale_y_continuous(
@@ -1533,7 +1580,7 @@ Ppip_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        #breaks = c(1, 10, 100, 500),
                        option = "viridis",
@@ -1662,7 +1709,7 @@ Ppip_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
@@ -1788,6 +1835,9 @@ NS_fall_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 25)
+  ) +
   stat_bin2d(
     data = dat_model_NS[season == "fall",],
     aes(x = mean_temp, y = plot_bins, fill = after_stat(count)),
@@ -1795,10 +1845,11 @@ NS_fall_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
     binwidth = c(1, 0.05),   # 1°C per bin on x-axis, 0.05 units on y-axis
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Temperature [C°]")+
   theme_bw(base_size = 16)+
   theme(
@@ -1827,6 +1878,9 @@ NS_fall_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 20)
+  ) +
   stat_bin2d(
     data = dat_model_NS[season == "fall",],
     aes(x = wind_speed, y = plot_bins, fill = after_stat(count)),
@@ -1834,10 +1888,11 @@ NS_fall_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish, 
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Wind speed [m/s]")+
   theme_bw(base_size = 16)+
   theme(
@@ -1871,10 +1926,11 @@ NS_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)
   ) +
   scale_x_continuous(breaks = c(22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5),
                      labels = c("N", "NE", "E", "SE", "S", "SW", "W", "NW")) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Wind direction")+
   theme_bw(base_size = 16)+
   theme(
@@ -1903,6 +1959,9 @@ NS_fall_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 4)
+  ) +
   stat_bin2d(
     data = dat_model_NS[season == "fall",],
     aes(x = precip, y = plot_bins, fill = after_stat(count)),
@@ -1910,10 +1969,11 @@ NS_fall_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
     binwidth = c(0.25, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 1200)) +
   labs(y = "Modelled probability of bat activity", x = "Precipitation [mm]")+
   theme_bw(base_size = 16)+
   theme(
@@ -1923,21 +1983,21 @@ NS_fall_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
 
 
 #weather plot
-NS_fall_weather <- ggarrange(NS_fall_temp, NS_fall_precip, 
+NS_fall_weather <- ggarrange(NS_fall_temp, 
                              NS_fall_wind_speed, NS_fall_wind_direction, 
-                             labels = c("A", "B", "C", "D"),
-                             ncol = 2, nrow = 2
+                             labels = c("A", "B", "C"),
+                             ncol = 1, nrow = 3
                              )
 NS_fall_weather = annotate_figure(NS_fall_weather, 
                                   top = text_grob("North sea, fall", 
                                   face = "bold", size = 19, x = 0, hjust = 0, y = 1.05, vjust = 1))
 
 ggsave(
-  filename = "plots/NS_fall_weather.pdf",   
+  filename = "plots/NS_fall_weather_test.pdf",   
   plot = NS_fall_weather,             
   device = cairo_pdf,          # high-quality PDF rendering
-  width = 35,                  
-  height = 25,
+  width = 25,                  
+  height = 30,
   unit = "cm",
   dpi = 300                    
 )
@@ -2022,6 +2082,9 @@ SK_spring_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 25)
+  ) +
   stat_bin2d(
     data = dat_model_SK[season == "spring",],
     aes(x = mean_temp, y = plot_bins, fill = after_stat(count)),
@@ -2029,10 +2092,11 @@ SK_spring_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
     binwidth = c(1, 0.05),   # 1°C per bin on x-axis, 0.05 units on y-axis
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Temperature [C°]")+
   theme_bw(base_size = 16)+
   theme(
@@ -2043,7 +2107,7 @@ SK_spring_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
 
 #Wind speed
 ds <- data_slice(gam_bin_SK_w_spring, wind_speed = evenly(wind_speed),
-                 distance_to_coast = 10, mean_temp = 18, precip = 0, wind_direction = 0)
+                 distance_to_coast = 10, mean_temp = 10, precip = 0, wind_direction = 0)
 fv <- as.data.table(fitted_values(gam_bin_SK_w_spring, data = ds, scale = "response", 
                                   exclude = c("s(wind_direction)",
                                               "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
@@ -2061,6 +2125,9 @@ SK_spring_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 20)
+  ) +
   stat_bin2d(
     data = dat_model_SK[season == "spring",],
     aes(x = wind_speed, y = plot_bins, fill = after_stat(count)),
@@ -2068,10 +2135,11 @@ SK_spring_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Wind speed [m/s]")+
   theme_bw(base_size = 16)+
   theme(
@@ -2082,7 +2150,7 @@ SK_spring_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
 
 #Wind direction
 ds <- data_slice(gam_bin_SK_w_spring, wind_direction = evenly(wind_direction), location = levels(location),
-                 distance_to_coast = 10, mean_temp = 18, wind_speed = 3, precip = 0)
+                 distance_to_coast = 10, mean_temp = 10, wind_speed = 3, precip = 0)
 fv <- as.data.table(fitted_values(gam_bin_SK_w_spring, data = ds, scale = "response", 
                                   exclude = c("s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
 #to plot full bins
@@ -2105,10 +2173,11 @@ SK_spring_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitte
   ) +
   scale_x_continuous(breaks = c(22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5),
                      labels = c("N", "NE", "E", "SE", "S", "SW", "W", "NW")) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Wind direction")+
   theme_bw(base_size = 16)+
   theme(
@@ -2119,7 +2188,7 @@ SK_spring_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitte
 
 #Precipitation
 ds <- data_slice(gam_bin_SK_w_spring, precip = evenly(precip), 
-                 distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+                 distance_to_coast = 10, mean_temp = 10, wind_direction = 0)
 fv <- as.data.table(fitted_values(gam_bin_SK_w_spring, data = ds, scale = "response", 
                                   exclude = c("s(wind_direction)",
                                               "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
@@ -2137,6 +2206,9 @@ SK_spring_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 4)
+  ) +
   stat_bin2d(
     data = dat_model_SK[season == "spring",],
     aes(x = precip, y = plot_bins, fill = after_stat(count)),
@@ -2144,10 +2216,11 @@ SK_spring_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
     binwidth = c(0.25, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 1200)) +
   labs(y = "Modelled probability of bat activity", x = "Precipitation [mm]")+
   theme_bw(base_size = 16)+
   theme(
@@ -2199,6 +2272,9 @@ SK_fall_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 25)
+  ) +
   stat_bin2d(
     data = dat_model_SK[season == "fall",],
     aes(x = mean_temp, y = plot_bins, fill = after_stat(count)),
@@ -2206,10 +2282,11 @@ SK_fall_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
     binwidth = c(1, 0.05),   # 1°C per bin on x-axis, 0.05 units on y-axis
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Temperature [C°]")+
   theme_bw(base_size = 16)+
   theme(
@@ -2238,6 +2315,9 @@ SK_fall_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 20)
+  ) +
   stat_bin2d(
     data = dat_model_SK[season == "fall",],
     aes(x = wind_speed, y = plot_bins, fill = after_stat(count)),
@@ -2245,10 +2325,11 @@ SK_fall_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Wind speed [m/s]")+
   theme_bw(base_size = 16)+
   theme(
@@ -2281,10 +2362,11 @@ SK_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)
   ) +
   scale_x_continuous(breaks = c(22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5),
                      labels = c("N", "NE", "E", "SE", "S", "SW", "W", "NW")) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
   labs(y = "Modelled probability of bat activity", x = "Wind direction")+
   theme_bw(base_size = 16)+
   theme(
@@ -2313,6 +2395,9 @@ SK_fall_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
     breaks = c(0, 0.5, 1),
     limits = c(-0.1, 1.1)
   ) +
+  scale_x_continuous(
+    limits = c(-0.1, 4)
+  ) +
   stat_bin2d(
     data = dat_model_SK[season == "fall",],
     aes(x = precip, y = plot_bins, fill = after_stat(count)),
@@ -2320,10 +2405,11 @@ SK_fall_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
     binwidth = c(0.25, 0.05),
     inherit.aes = FALSE
   ) +
-  scale_fill_viridis_c(name = "Number \nobservations", 
+  scale_fill_viridis_c(name = "Number of\nobservations", 
                        trans = "log10",
                        option = "viridis",
-                       oob = scales::squish) +
+                       oob = scales::squish,
+                       limits = c(1, 1200)) +
   labs(y = "Modelled probability of bat activity", x = "Precipitation [mm]")+
   theme_bw(base_size = 16)+
   theme(
@@ -2342,27 +2428,505 @@ SK_fall_weather <- ggarrange(SK_fall_temp, SK_fall_precip,
 SK_fall_weather = annotate_figure(SK_fall_weather, 
                                     top = text_grob("Southern Kattegat, fall", 
                                                     face = "bold", size = 19, x = 0, hjust = 0, y = 1.05, vjust = 1))
+##### Western Baltic #####
+
+dat_model_WB = dat_model[area =="Western Baltic Sea",]
+
+#spring model
+gam_bin_WB_w_spring <- bam(formula_w,
+                           family = binomial, 
+                           data = dat_model_WB[season == "spring",], 
+                           #method = "fREML",
+                           discrete = T, # Uses a fast approximation method (good for large data)
+                           control = gam.control(trace = T), #for console output
+                           #select = TRUE # to shrink terms that aren"t helping to zero
+)
+
+
+#fall model
+gam_bin_WB_w_fall <- bam(formula_w,
+                         family = binomial, 
+                         data = dat_model_WB[season == "fall",], 
+                         #method = "fREML",
+                         discrete = T, # Uses a fast approximation method (good for large data)
+                         control = gam.control(trace = T), #for console output
+                         #select = TRUE # to shrink terms that aren"t helping to zero
+)
+
+
+
+#appraisal:
+sim_res = simulateResiduals(gam_bin_WB_w_spring)
+plot(sim_res)
+testDispersion(sim_res) #neglectably small disp. value < 1
+testZeroInflation(sim_res)
+
+appraise(
+  gam_bin_WB_w_spring, 
+  point_alpha = 0.25,
+  method = "simulate",
+  type = 'deviance'
+)
+
+dat_model_WB[season == "spring",] %>% 
+  as_tibble %>% 
+  mutate(
+    pred = predict(gam_bin_WB_w_spring, ., type = "response") %>% 
+      as.vector()
+  ) |> 
+  ggplot(aes(pred, bats_present)) +
+  geom_bin2d(binwidth = 0.1) +
+  stat_summary_bin(fun.data = mean_se) +
+  geom_abline(slope = 1, intercept = 0, color = "firebrick") +
+  scale_fill_viridis_c(trans = "log10")
+
+summary(gam_bin_WB_w_spring)
+
+#If the diagnostic "k' index" is near 1 or p-value < 0.05, your k may be too small.
+#If the effective degrees of freedom (edf) is close to k-1, consider increasing k.
+k.check(gam_bin_WB_w_spring)
+
+###### Spring ####
+
+#Temp
+ds <- data_slice(gam_bin_WB_w_spring, mean_temp = evenly(mean_temp),
+                 distance_to_coast = 10, wind_speed = 3, precip = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_spring, data = ds, scale = "response", 
+                                  exclude = c("s(wind_direction)",
+                                              "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+
+range_dat <- dat_model_WB[season == "spring", .(min_temp = min(mean_temp),
+                                                max_temp = max(mean_temp)),]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[mean_temp >= range_dat$min_temp & mean_temp <= range_dat$max_temp]
+
+WB_spring_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  scale_x_continuous(
+    limits = c(-0.1, 25)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "spring",],
+    aes(x = mean_temp, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(1, 0.05),   # 1°C per bin on x-axis, 0.05 units on y-axis
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 450)
+                       ) +
+  labs(y = "Modelled probability of bat activity", x = "Temperature [C°]")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+#Wind speed
+ds <- data_slice(gam_bin_WB_w_spring, wind_speed = evenly(wind_speed),
+                 distance_to_coast = 10, mean_temp = 10, precip = 0, wind_direction = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_spring, data = ds, scale = "response", 
+                                  exclude = c("s(wind_direction)",
+                                              "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+
+range_dat <- dat_model_WB[season == "spring", .(min_wind = min(wind_speed),
+                                                max_wind = max(wind_speed))]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[wind_speed >= range_dat$min_wind & wind_speed <= range_dat$max_wind]
+
+WB_spring_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  scale_x_continuous(
+    limits = c(-0.1, 20)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "spring",],
+    aes(x = wind_speed, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(1, 0.05),
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 450)) +
+  labs(y = "Modelled probability of bat activity", x = "Wind speed [m/s]")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+#Wind direction
+ds <- data_slice(gam_bin_WB_w_spring, wind_direction = evenly(wind_direction), location = levels(location),
+                 distance_to_coast = 10, mean_temp = 10, wind_speed = 3, precip = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_spring, data = ds, scale = "response", 
+                                  exclude = c("s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+#to plot full bins
+fv[,wind_direction_shifted := (wind_direction + 22.5) %% 360]
+dat_model_WB[, wind_direction_shifted := (wind_direction + 22.5) %% 360]
+
+WB_spring_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "spring",],
+    aes(x = wind_direction_shifted, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(45, 0.05),
+    inherit.aes = FALSE
+  ) +
+  scale_x_continuous(breaks = c(22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5),
+                     labels = c("N", "NE", "E", "SE", "S", "SW", "W", "NW")) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 450)
+                       ) +
+  labs(y = "Modelled probability of bat activity", x = "Wind direction")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+#Precipitation
+ds <- data_slice(gam_bin_WB_w_spring, precip = evenly(precip), 
+                 distance_to_coast = 10, mean_temp = 10, wind_direction = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_spring, data = ds, scale = "response", 
+                                  exclude = c("s(wind_direction)",
+                                              "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+
+range_dat <- dat_model_WB[season == "spring", .(min_precip = min(precip),
+                                                max_precip = max(precip)),]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[precip >= range_dat$min_precip & precip <= range_dat$max_precip]
+
+WB_spring_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  scale_x_continuous(
+    limits = c(-0.1, 4)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "spring",],
+    aes(x = precip, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(0.25, 0.05),
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 1200)) +
+  labs(y = "Modelled probability of bat activity", x = "Precipitation [mm]")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+###### Fall ####
+
+#Temp
+ds <- data_slice(gam_bin_WB_w_fall, mean_temp = evenly(mean_temp),
+                 distance_to_coast = 10, wind_speed = 3, precip = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_fall, data = ds, scale = "response", 
+                                  exclude = c("s(wind_direction)",
+                                              "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+
+range_dat <- dat_model_WB[season == "fall", .(min_temp = min(mean_temp),
+                                              max_temp = max(mean_temp)),]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[mean_temp >= range_dat$min_temp & mean_temp <= range_dat$max_temp]
+
+WB_fall_temp = ggplot(fv_trimmed, aes(x = mean_temp, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  scale_x_continuous(
+    limits = c(-0.1, 25)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "fall",],
+    aes(x = mean_temp, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(1, 0.05),   # 1°C per bin on x-axis, 0.05 units on y-axis
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 450)
+                       ) +
+  labs(y = "Modelled probability of bat activity", x = "Temperature [C°]")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+#Wind speed
+ds <- data_slice(gam_bin_WB_w_fall, wind_speed = evenly(wind_speed),
+                 distance_to_coast = 10, mean_temp = 18, precip = 0, wind_direction = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_fall, data = ds, scale = "response", 
+                                  exclude = c("s(wind_direction)",
+                                              "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+
+range_dat <- dat_model_WB[season == "fall", .(min_wind = min(wind_speed),
+                                              max_wind = max(wind_speed))]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[wind_speed >= range_dat$min_wind & wind_speed <= range_dat$max_wind]
+
+WB_fall_wind_speed = ggplot(fv_trimmed, aes(x = wind_speed, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  scale_x_continuous(
+    limits = c(-0.1, 20)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "fall",],
+    aes(x = wind_speed, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(1, 0.05),
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 450)
+                       ) +
+  labs(y = "Modelled probability of bat activity", x = "Wind speed [m/s]")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+#Wind direction
+ds <- data_slice(gam_bin_WB_w_fall, wind_direction = evenly(wind_direction), location = levels(location),
+                 distance_to_coast = 10, mean_temp = 18, wind_speed = 3, precip = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_fall, data = ds, scale = "response", 
+                                  exclude = c("s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+#to plot full bins
+fv[,wind_direction_shifted := (wind_direction + 22.5) %% 360]
+
+WB_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "fall",],
+    aes(x = wind_direction_shifted, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(45, 0.05),
+    inherit.aes = FALSE
+  ) +
+  scale_x_continuous(breaks = c(22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5),
+                     labels = c("N", "NE", "E", "SE", "S", "SW", "W", "NW")) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       #limits = c(1, 450)
+                       ) +
+  labs(y = "Modelled probability of bat activity", x = "Wind direction")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+#Precipitation
+ds <- data_slice(gam_bin_WB_w_fall, precip = evenly(precip), 
+                 distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+fv <- as.data.table(fitted_values(gam_bin_WB_w_fall, data = ds, scale = "response", 
+                                  exclude = c("s(wind_direction)",
+                                              "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
+
+range_dat <- dat_model_WB[season == "fall", .(min_precip = min(precip),
+                                              max_precip = max(precip)),]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[precip >= range_dat$min_precip & precip <= range_dat$max_precip]
+
+WB_fall_precip = ggplot(fv_trimmed, aes(x = precip, y = .fitted)) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
+  geom_line(size = 0.7) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  scale_x_continuous(
+    limits = c(-0.1, 4)
+  ) +
+  stat_bin2d(
+    data = dat_model_WB[season == "fall",],
+    aes(x = precip, y = plot_bins, fill = after_stat(count)),
+    alpha = 0.6,
+    binwidth = c(0.25, 0.05),
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish,
+                       limits = c(1, 1200)
+                       ) +
+  labs(y = "Modelled probability of bat activity", x = "Precipitation [mm]")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+
+
+##### combined plots ##########
+
+
+NS_fall_temp  <- NS_fall_temp  + ggtitle( "North Sea, fall")
+SK_spring_temp <- SK_spring_temp + ggtitle("Southern Kattegat, spring")
+SK_fall_temp  <- SK_fall_temp  + ggtitle( "Southern Kattegat, fall")
+WB_spring_temp <- WB_spring_temp + ggtitle("Western Baltic, spring")
+WB_fall_temp  <- WB_fall_temp  + ggtitle( "Western Baltic, fall")
+
+
+plots_spring <- list(
+  SK_spring_temp, WB_spring_temp,
+  SK_spring_wind_speed, WB_spring_wind_speed, 
+  SK_spring_wind_direction, WB_spring_wind_direction
+)
+
+plots_fall <- list(
+  NS_fall_temp, SK_fall_temp, WB_fall_temp,
+  NS_fall_wind_speed,SK_fall_wind_speed,WB_fall_wind_speed,
+  NS_fall_wind_direction, SK_fall_wind_direction, WB_fall_wind_direction
+)
+
+legend <- get_legend(plots_spring[[1]] + theme(legend.position = "right"))
+
+plots_spring <- lapply(plots_spring, function(p) p + labs(x = NULL, y = NULL)+ theme(legend.position = "none")) 
+plots_fall <- lapply(plots_fall, function(p) p + labs(x = NULL, y = NULL)+ theme(legend.position = "none")) 
+
+
+# Row 1: Temperature
+row1 <- ggarrange(plotlist = plots_spring[1:2], ncol = 2, nrow = 1, align = "hv")
+row1 <- annotate_figure(row1, bottom = text_grob("Temperature [C°]", size = 16))
+
+# Row 2: Wind speed
+row2 <- ggarrange(plotlist = plots_spring[3:4], ncol = 2, nrow = 1, align = "hv")
+row2 <- annotate_figure(row2, bottom = text_grob("Wind speed [m/s]", size = 16))
+
+# Row 3: Wind direction
+row3 <- ggarrange(plotlist = plots_spring[5:6], ncol = 2, nrow = 1, align = "hv")
+row3 <- annotate_figure(row3, bottom = text_grob("Wind direction", size = 16))
+
+rows_combined <- ggarrange(row1, row2, row3, ncol = 1, align = "v")
+
+Spring_weather <- ggarrange(
+  rows_combined,legend, 
+  ncol = 2, widths = c(5, 1)
+)
+
+Spring_weather = annotate_figure(Spring_weather, 
+                               left = text_grob("Modelled probability of bat activity", rot = 90, size = 16))
+
+
+# Row 1: Temperature
+row1 <- ggarrange(plotlist = plots_fall[1:3], ncol = 3, nrow = 1, align = "hv")
+row1 <- annotate_figure(row1, bottom = text_grob("Temperature [C°]", size = 16))
+
+# Row 2: Wind speed
+row2 <- ggarrange(plotlist = plots_fall[4:6], ncol = 3, nrow = 1, align = "hv")
+row2 <- annotate_figure(row2, bottom = text_grob("Wind speed [m/s]", size = 16))
+
+# Row 3: Wind direction
+row3 <- ggarrange(plotlist = plots_fall[7:9], ncol = 3, nrow = 1, align = "hv")
+row3 <- annotate_figure(row3, bottom = text_grob("Wind direction", size = 16))
+
+rows_combined <- ggarrange(row1, row2, row3, ncol = 1, align = "v")
+
+Fall_weather <- ggarrange(
+  rows_combined,legend, 
+  ncol = 2, widths = c(7, 1)
+)
+
+Fall_weather = annotate_figure(Fall_weather, 
+                                 left = text_grob("Modelled probability of bat activity", rot = 90, size = 16))
+
+
+
 
 ggsave(
-  filename = "plots/SK_fall_weather.pdf",   
-  plot = SK_fall_weather,             
+  filename = "plots/Fall_weather.pdf",   
+  plot = Fall_weather,             
   device = cairo_pdf,          # high-quality PDF rendering
-  width = 35,                  
+  width = 30,                  
   height = 25,
   unit = "cm",
   dpi = 300                    
 )
 
-##### combined plots ##########
+ggsave(
+  filename = "plots/Spring_weather.pdf",   
+  plot = Spring_weather,             
+  device = cairo_pdf,          # high-quality PDF rendering
+  width = 25,                  
+  height = 25,
+  unit = "cm",
+  dpi = 300                    
+)
 
-# #days plot
-# final_plot_days <- (p1 / (p1_spring | p1_summer| p1_fall)) +
-#   #plot_layout( guides = "collect") +
-#   plot_annotation(
-#     title = "Seasonal effects on bat activity",
-#     theme = theme(plot.title = element_text(size = 16, face = "bold"))
-#   ) &
-#   theme(legend.position = "top")
 # 
 # 
 # #distance plot
@@ -2373,3 +2937,113 @@ ggsave(
 #     theme = theme(plot.title = element_text(size = 16, face = "bold"))
 #   ) &
 #   theme(legend.position = "top")
+
+#### station type #####
+
+# Subset for KFI
+dat_model_ST = dat_model[location == 'KFI' & season == "fall",]
+
+# Subset for turbines with nacelle recorders as well and nights with active
+# nacelle recorders to balance the dataset somewhat
+nacelle_stations = dat_model_ST[station_type == 'N', station]
+dat_model_ST = dat_model_ST[station %in% nacelle_stations,]
+nacelle_nights = dat_model_ST[station_type == 'N', night]
+dat_model_ST = dat_model_ST[night %in% nacelle_nights,]
+
+
+formula_ST <- ENV ~ 
+  
+  #main effect of station type
+  station_type +
+  
+  s(fac_date, bs = "re")+ 
+  #random effect of year on day
+  # allow bat_year to gently wiggle the pattern -> small k
+  #s(julian_day, bat_year, bs = "fs", k = 10)+  # small k = smoother fit
+  
+  #random effect of deployment nested within station within location
+  s(station_full, bs = "re")+ 
+  s(deployment_full, bs = "re")
+
+#full model
+gam_bin_ST <- bam(formula_ST,
+               family = binomial, 
+               data = dat_model_ST, 
+               method = "fREML",
+               discrete = T, # Uses a fast approximation method (good for large data)
+               control = gam.control(trace = T), #for console output
+               #select = TRUE # to shrink terms that aren't helping to zero
+)
+
+#appraisal:
+sim_res = simulateResiduals(gam_bin_ST)
+plot(sim_res)
+testDispersion(sim_res) #neglectably small disp. value < 1
+testZeroInflation(sim_res)
+
+appraise(
+  gam_bin_ST, 
+  point_alpha = 0.25,
+  method = "simulate",
+  type = 'deviance'
+)
+
+dat_model_ST %>% 
+  as_tibble %>% 
+  mutate(
+    pred = predict(gam_bin_ST, ., type = "response") %>% 
+      as.vector()
+  ) |> 
+  ggplot(aes(pred, bats_present)) +
+  geom_bin2d(binwidth = 0.1) +
+  stat_summary_bin(fun.data = mean_se) +
+  geom_abline(slope = 1, intercept = 0, color = "firebrick") +
+  scale_fill_viridis_c(trans = "log10")
+
+#model inspection
+summary(gam_bin_ST)
+
+#Day
+ds <- data_slice(gam_bin_ST, station_type = levels(station_type))
+fv <- as.data.table(fitted_values(gam_bin_ST, data = ds, scale = "response", 
+                                  exclude = c("s(fac_date)", 
+                                              "s(station_full)", 
+                                              "s(deployment_full)"))) 
+fv[, station_type := factor(station_type, levels = c("N", "TP"),
+                            labels = c("Nacelle", "Transition piece"))]
+dat_model_ST[, station_type := factor(station_type, levels = c("N", "TP"),
+                            labels = c("Nacelle", "Transition piece"))]
+
+KFI_type = ggplot(fv, aes(x = station_type, y = .fitted)) +
+  geom_errorbar(aes(ymin = .lower_ci, ymax = .upper_ci), width=.1) +
+  geom_point(size = 2) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  stat_bin2d(
+    data = dat_model_ST,
+    aes(x = station_type, y = plot_bins, fill = after_stat(count), width = after_stat(0.1)),
+    alpha = 0.6,
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish) +
+  labs(y = "Modelled probability of ENV activity", x = "Station type")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+ggsave(
+  filename = "plots/KFI_type.pdf",   
+  plot = KFI_type,             
+  device = cairo_pdf,          # high-quality PDF rendering
+  width = 13,                  
+  height = 11,
+  unit = "cm",
+  dpi = 300                    
+)
