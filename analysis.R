@@ -15,6 +15,7 @@ library(nlme) # for autcorrelation gamm
 library(patchwork) #for plotting
 library(effects) #for plotting partial effects
 library(ggpubr) #for combining plots 
+library(emmeans) # for post-hoc contrasts
 
 set.seed(42)
 
@@ -32,10 +33,7 @@ dat_model[, station_type := as.factor(station_type)]
 # Add Julian date as continuous and year as integer
 dat_model[, date := as.IDate(night, tz = "UTC")]
 dat_model[, julian_day := yday(date)+1] #plus one because starts counting at 0
-#dat_model[, bat_year := factor(ifelse(str_detect(night, '2022'), 1,
-#                                       ifelse(str_detect(night, '2023'), 2, 
-#                                              ifelse(str_detect(night, '2024'), 3, 
-#                                                     4))), ordered = TRUE)]
+dat_model[, year := factor(year(date), ordered = TRUE)]
 
 dat_model[, fac_date := as.factor(date)]
 dat_model[,area := factor(area, levels = c("Nordsø", "Nordlig Kattegat", "Sydlig Kattegat", 
@@ -46,7 +44,7 @@ dat_model[,area := factor(area, levels = c("Nordsø", "Nordlig Kattegat", "Sydli
 dat_model[, season := factor(ifelse((julian_day >= 60 & julian_day <= 135), "spring", #01.03 - 15.05.
                                   ifelse((julian_day >= 136 & julian_day <= 227), "summer", #16.05. - 15.08.
                                     ifelse((julian_day >= 228 & julian_day <= 304), "fall", "winter"))), # 16.08.-31.10.
-                             ordered = TRUE, levels = c("spring", "summer", "fall", "winter"))] 
+                                     levels = c("spring", "summer", "fall", "winter"))] 
 
 #remove season and year from location
 dat_model[, location_full := location]
@@ -379,7 +377,7 @@ All_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
   )
 
 ggsave(
-  filename = "plots/All_season.pdf",   
+  filename = "plots/All_season_test.pdf",   
   plot = All_season,             
   device = cairo_pdf,          # high-quality PDF rendering
   width = 13,                  
@@ -436,7 +434,7 @@ All_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
-  labs(y = "Modelled probability of bat activity", x = "Distance to coast")+
+  labs(y = "Modelled probability of bat activity", x = "Distance to coast (km)")+
   theme_bw()+
   theme_bw(base_size = 16)+
   theme(
@@ -445,14 +443,150 @@ All_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)
   )
 
 ggsave(
-  filename = "plots/All_season_distance.pdf",   
+  filename = "plots/All_season_distance.png",   
   plot = All_season_distance,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 25,                  
   height = 30,
   unit = "cm",
   dpi = 300                    
 )
+
+##### across years and species ##########
+
+#inspect distribution
+dat_model[, .(dates = length(unique(date)), calls = sum(bats_present == 1)), by = .(year, season)][order(year),]
+dat_model[, .N, by = .(year, area)][order(year),]
+
+dat_model_year = dat_model[location %in% c("NSI", "KGO", "KFII", "HOO") & year != "2025",]
+dat_model_year[, location := factor(location, levels = c("NSI", "KFII", "KGO", "HOO"),
+                        labels = c("North Sea I", "Kattegat II","Kriegers Flak II", "Southern Hesselhø"))]
+
+formula_y <- bats_present ~ 
+  
+  #main effects of location and year
+  location +
+  year +
+  
+  location:year +
+  
+  #linear effect of distance to coast
+  distance_to_coast:location +
+  
+  #time variables 
+  s(julian_day, by = location, bs = "fs") +
+  
+  #potential effect of station type
+  #s(station_type, by = location, bs = "re") +
+  
+  #random effect of deployment nested within station
+  s(station_full, bs = "re")+ 
+  s(deployment_full, bs = "re")
+
+#full model
+gam_bin_y <- bam(formula_y,
+                 family = binomial, 
+                 data = dat_model_year, 
+                 method = "fREML",
+                 discrete = T, # Uses a fast approximation method (good for large data)
+                 control = gam.control(trace = T), #for console output
+                 #select = TRUE # to shrink terms that aren"t helping to zero
+)
+
+#appraisal:
+sim_res = simulateResiduals(gam_bin_y)
+plot(sim_res)
+testDispersion(sim_res) #neglectably small disp. value < 1
+testZeroInflation(sim_res)
+
+appraise(
+  gam_bin_y, 
+  point_alpha = 0.25,
+  method = "simulate",
+  type = 'deviance'
+)
+
+dat_model_year %>% 
+  as_tibble %>% 
+  mutate(
+    pred = predict(gam_bin_y, ., type = "response") %>% 
+      as.vector()
+  ) |> 
+  ggplot(aes(pred, bats_present)) +
+  geom_bin2d(binwidth = 0.1) +
+  stat_summary_bin(fun.data = mean_se) +
+  geom_abline(slope = 1, intercept = 0, color = "firebrick") +
+  scale_fill_viridis_c(trans = "log10")
+
+#model inspection
+summary(gam_bin_y)
+
+emm_loc_year <- emmeans(gam_bin_y, ~ location * year, 
+                        at = list(distance_to_coast = 10),  
+                        exclude = "s(julian_day,by=location)", 
+                        type = "response")
+emm_pairs <- pairs(emm_loc_year, by = "location", type = "response")
+
+# Get confidence intervals
+confint(emm_pairs, level = 0.95) 
+###### plots ####
+
+
+#Day
+ds <- data_slice(gam_bin_y, year = levels(year), location = levels(location),
+                 distance_to_coast = 10)
+fv <- as.data.table(fitted_values(gam_bin_y, data = ds, scale = "response", 
+                                  exclude = c("s(julian_day):locationNorth Sea I","s(julian_day):locationKattegat II",
+                                              "s(julian_day):locationKriegers Flak II","s(julian_day):locationSouthern Hesselhø",
+                                              "s(location)", 
+                                              "s(station_full)", 
+                                              "s(deployment_full)"))) 
+fv[, year := as.factor(year)]
+fv[, location := factor(location, levels = c("North Sea I", "Kattegat II","Kriegers Flak II", "Southern Hesselhø"))]
+
+# Compute the years for each area in the observed data
+range_dat <- dat_model_year[, .(u_y = (unique(year))), 
+                       by = location][,p_uy := paste(location, u_y)]
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[paste(location, year) %in% range_dat$p_uy,]
+
+
+All_years = ggplot(fv_trimmed, aes(x = year, y = .fitted)) +
+  geom_errorbar(aes(ymin = .lower_ci, ymax = .upper_ci), width=.1) +
+  geom_point(size = 2) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  facet_grid(location ~.)+
+  stat_bin2d(
+    data = dat_model_year,
+    aes(x = year, y = plot_bins, fill = after_stat(count), width = after_stat(0.1)),
+    alpha = 0.6,
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish) +
+  labs(y = "Modelled probability of bat activity", x = "Year")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+ggsave(
+  filename = "plots/All_years.png",   
+  plot = All_years,             
+  #device = cairo_pdf,          # high-quality PDF rendering
+  width = 13,                  
+  height = 25,
+  unit = "cm",
+  dpi = 300                    
+)
+
 
 
 ##### ENV ###########
@@ -1730,6 +1864,49 @@ ggsave(
   dpi = 300                    
 )
 
+##### combined plots ##########
+
+#season
+
+All_season  <- All_season  + ggtitle( "Across species")
+ENV_season <- ENV_season + ggtitle("ENV")
+Pnat_season  <- Pnat_season  + ggtitle( "Pnat")
+Ppyg_season <- Ppyg_season + ggtitle("Ppyg")
+
+
+plots_season <- list(
+  All_season, ENV_season, Pnat_season, Ppyg_season
+)
+
+plots_season <- lapply(plots_season, function(p) p + labs(x = NULL, y = NULL)+
+                         theme(axis.text.x = element_text(angle = 45, hjust = 1))) 
+plots_season[2:4] <- lapply(plots_season[2:4], function(p) p + theme(axis.text.y = element_blank()))
+plots_season[1:3] <- lapply(plots_season[1:3], function(p) p + theme(strip.text = element_blank()))
+
+Plots_season <- ggarrange(
+  plotlist = plots_season, 
+  ncol = 4, nrow = 1,
+  widths = c(1.2,1,1,1.2),
+  common.legend = TRUE,
+  legend = "right"
+)
+
+Plots_season = annotate_figure(Plots_season, 
+                                 left = text_grob("Modelled probability of bat activity", rot = 90, size = 16),
+                               bottom = text_grob("Season", size = 16, hjust = 1.2))
+
+
+ggsave(
+  filename = "plots/Plots_season.png",   
+  plot = Plots_season,             
+  #device = cairo_pdf,          # high-quality PDF rendering
+  width = 26,                  
+  height = 29,
+  unit = "cm",
+  dpi = 300,
+  bg = "white"
+)
+
 #### weather analysis ############
 
 #develop for northsea
@@ -2861,15 +3038,15 @@ plots_fall <- lapply(plots_fall, function(p) p + labs(x = NULL, y = NULL)+ theme
 
 # Row 1: Temperature
 row1 <- ggarrange(plotlist = plots_spring[1:2], ncol = 2, nrow = 1, align = "hv")
-row1 <- annotate_figure(row1, bottom = text_grob("Temperature [C°]", size = 16))
+row1 <- annotate_figure(row1, bottom = text_grob("Temperature [C°]", size = 16, vjust = -0.3))
 
 # Row 2: Wind speed
 row2 <- ggarrange(plotlist = plots_spring[3:4], ncol = 2, nrow = 1, align = "hv")
-row2 <- annotate_figure(row2, bottom = text_grob("Wind speed [m/s]", size = 16))
+row2 <- annotate_figure(row2, bottom = text_grob("Wind speed [m/s]", size = 16, vjust = -0.3))
 
 # Row 3: Wind direction
 row3 <- ggarrange(plotlist = plots_spring[5:6], ncol = 2, nrow = 1, align = "hv")
-row3 <- annotate_figure(row3, bottom = text_grob("Wind direction", size = 16))
+row3 <- annotate_figure(row3, bottom = text_grob("Wind direction", size = 16, vjust = -0.3))
 
 rows_combined <- ggarrange(row1, row2, row3, ncol = 1, align = "v")
 
@@ -2884,15 +3061,15 @@ Spring_weather = annotate_figure(Spring_weather,
 
 # Row 1: Temperature
 row1 <- ggarrange(plotlist = plots_fall[1:3], ncol = 3, nrow = 1, align = "hv")
-row1 <- annotate_figure(row1, bottom = text_grob("Temperature [C°]", size = 16))
+row1 <- annotate_figure(row1, bottom = text_grob("Temperature [C°]", size = 16, vjust = -0.3))
 
 # Row 2: Wind speed
 row2 <- ggarrange(plotlist = plots_fall[4:6], ncol = 3, nrow = 1, align = "hv")
-row2 <- annotate_figure(row2, bottom = text_grob("Wind speed [m/s]", size = 16))
+row2 <- annotate_figure(row2, bottom = text_grob("Wind speed [m/s]", size = 16, vjust = -0.3))
 
 # Row 3: Wind direction
 row3 <- ggarrange(plotlist = plots_fall[7:9], ncol = 3, nrow = 1, align = "hv")
-row3 <- annotate_figure(row3, bottom = text_grob("Wind direction", size = 16))
+row3 <- annotate_figure(row3, bottom = text_grob("Wind direction", size = 16, vjust = -0.3))
 
 rows_combined <- ggarrange(row1, row2, row3, ncol = 1, align = "v")
 
@@ -2908,23 +3085,25 @@ Fall_weather = annotate_figure(Fall_weather,
 
 
 ggsave(
-  filename = "plots/Fall_weather.pdf",   
+  filename = "plots/Fall_weather_update.png",   
   plot = Fall_weather,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 30,                  
   height = 25,
   unit = "cm",
-  dpi = 300                    
+  dpi = 300,
+  bg = "white"
 )
 
 ggsave(
-  filename = "plots/Spring_weather.pdf",   
+  filename = "plots/Spring_weather_update.png",   
   plot = Spring_weather,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 25,                  
   height = 25,
   unit = "cm",
-  dpi = 300                    
+  dpi = 300,
+  bg = "white"
 )
 
 # 
@@ -3003,6 +3182,25 @@ dat_model_ST %>%
 #model inspection
 summary(gam_bin_ST)
 
+beta <- 1.3894
+se   <- 0.5259
+ 
+lower <- beta - 1.96 * se  # 1.3894 - 1.96*0.5259 ≈ 0.359
+upper <- beta + 1.96 * se  # 1.3894 + 1.96*0.5259 ≈ 2.419
+ 
+OR <- exp(beta)             # exp(1.3894) ≈ 4.01
+OR_CI <- exp(c(lower, upper)) # exp(0.359, 2.419) ≈ (1.43, 11.23)
+
+OR          # ~4.0
+OR_CI       # ~1.43 
+
+emm_ST <- emmeans(gam_bin_ST, ~ station_type, 
+                        type = "response")
+emm_pairs <- pairs(emm_loc_year, by = "location", type = "response")
+
+# Get confidence intervals
+confint(emm_pairs, level = 0.95) 
+
 #Day
 ds <- data_slice(gam_bin_ST, station_type = levels(station_type))
 fv <- as.data.table(fitted_values(gam_bin_ST, data = ds, scale = "response", 
@@ -3031,17 +3229,17 @@ KFI_type = ggplot(fv, aes(x = station_type, y = .fitted)) +
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
-  labs(y = "Modelled probability of ENV activity", x = "Station type")+
-  theme_bw(base_size = 16)+
+  labs(y = "Modelled probability of ENV activity", x = "Recording height")+
+  theme_bw(base_size = 12)+
   theme(
     panel.grid = element_blank(),
     panel.border = element_rect(color = "black", fill = NA)
   )
 
 ggsave(
-  filename = "plots/KFI_type.pdf",   
+  filename = "plots/KFI_type.png",   
   plot = KFI_type,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 13,                  
   height = 11,
   unit = "cm",
