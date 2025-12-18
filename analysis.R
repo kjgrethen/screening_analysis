@@ -1,3 +1,5 @@
+#clear workspace
+rm(list = ls())
 
 library(data.table)
 library(mgcv)
@@ -18,9 +20,6 @@ library(ggpubr) #for combining plots
 library(emmeans) # for post-hoc contrasts
 
 set.seed(42)
-
-#clear workspace
-rm(list = ls())
 
 #load data
 load("dat_model 12.RData")
@@ -72,8 +71,8 @@ dat_model = dat_model[season != "winter",]
 
 ggplot(data = dat_model, aes(julian_day, bats_present))+
   geom_point()+
-  geom_smooth()+
-  facet_grid(.~area)
+  geom_smooth(method = "gam", formula = y ~ s(x), method.args = list(family = binomial))+
+  facet_grid(area~.)
 
 ggplot(data = dat_model, aes(julian_day, bats_present))+
   geom_point()+
@@ -92,7 +91,16 @@ dat_model[, any(Ppyg == 1), by = .(date)][, sum(V1)]
 dat_model[, any(Ppip == 1), by = .(date)][, sum(V1)]
 
 
-area_tot = dat_model[, .N, by = area][order(area),]
+area_tot = dat_model[, .(all_days = length(unique(date))), by = area][order(area),]
+area_tot[, bat_pos := dat_model[bats_present ==1, length(unique(date)), by = area][order(area),V1]]
+area_tot[, perc := bat_pos/all_days]
+
+area_tot_season = dat_model[, .(all_days = length(unique(date))), by = .(area, season)][order(area, season),]
+area_tot_season[, bat_pos := dat_model[bats_present ==1, length(unique(date)), by = .(area, season)][order(area, season),V1]]
+area_tot_season[, perc := bat_pos/all_days]
+
+
+
 aggr = dat_model[bats_present == 1, .(all_bats = .N), by = (area)][order(area),]
 
 aggr[, ENV := dat_model[ENV == 1, .N, by = (area)][order(area),N]]
@@ -127,7 +135,7 @@ formula <- bats_present ~
   distance_to_coast:area +
   
   #time variables 
-  s(julian_day, by = area, bs = "cc") +
+  s(julian_day, by = area, bs = "cc", k =12) +
   #random effect of exact date
   s(fac_date, bs = "re")+ 
   #random effect of year on day
@@ -149,6 +157,7 @@ gam_bin <- bam(formula,
                discrete = T, # Uses a fast approximation method (good for large data)
                control = gam.control(trace = T), #for console output
                #select = TRUE # to shrink terms that aren't helping to zero
+               knots = list(julian_day = c(1, 366))
               )
 
 #appraisal:
@@ -192,6 +201,7 @@ draw(gam_bin)
 #Day
 ds <- data_slice(gam_bin, julian_day = evenly(julian_day), area = levels(area),
                  distance_to_coast = 10)
+
 fv <- as.data.table(fitted_values(gam_bin, data = ds, scale = "response", 
                     exclude = c("s(fac_date)", 
                                 "s(station_type):areaFehmarn Belt","s(station_type):areaNorthern Kattegat",
@@ -249,14 +259,53 @@ All_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
   
 
 ggsave(
-  filename = "plots/All_days.pdf",   
+  filename = "plots/All_days.png",   
   plot = All_days,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 20,                  
   height = 30,
   unit = "cm",
   dpi = 300                    
 )
+
+
+### investigation of high NS effect
+
+#extracting something like effect sizes for all terms
+# returns estimated contribution of each model term to the predictor (on logit scale)
+# columns = model terms, rows = data points, values = contribution of each term to the linear predictor
+td <- predict.gam(gam_bin, dat_model, type='terms') %>% 
+  as_tibble
+
+td %>% 
+  mutate(
+    area = dat_model$area # add area column to each row
+  ) %>% 
+  summarize(
+    across(everything(), ~sum(.x)), # sum the contributions of each term across rows by area
+    .by = area
+  ) %>% 
+  pivot_longer(!area, names_to="term", values_to="size")  %>% # into long format
+  mutate(
+    grp = str_remove(term, ":area\\w+(\\s\\w+)*$") # create grouping variable by stripping area suffix 
+  ) %>% 
+  summarize(
+    size = sum(size), # summarise contributions by term by group and area
+    .by = c(area, grp)
+  ) %>% 
+  ggplot(aes(size, grp)) +
+  geom_col() +
+  facet_wrap(~area)
+
+
+# assess day effect by area with distance fix on mean per area
+ds <- data_slice(gam_bin, 
+                   julian_day = evenly(dat_model$julian_day), 
+                   area = levels(dat_model$area))
+# Merge mean distance into ds by area
+ds <- merge(ds, mean_dist, by = "area", all.x = TRUE)
+# Replace distance_to_coast with the area-specific mean
+ds[, distance_to_coast := mean_dist]
 
 
 ##### across seasons and species ##########
@@ -385,6 +434,50 @@ ggsave(
   unit = "cm",
   dpi = 300                    
 )
+
+# test within WB whether AHO higher than other locations
+
+ds <- data_slice(gam_bin_s, season = levels(season), area = "Western Baltic Sea", location = levels(location),
+                 distance_to_coast = 10)
+fv <- as.data.table(fitted_values(gam_bin_s, data = ds, scale = "response", 
+                                  exclude = c("s(fac_date)", 
+                                              "s(station_type):areaFehmarn Belt","s(station_type):areaNorthern Kattegat",
+                                              "s(station_type):areaNorth Sea","s(station_type):areaEastern Baltic Sea",
+                                              "s(station_type):areaSouthern Kattegat", "s(station_type):areaWestern Baltic Sea",  
+                                              "s(station_full)", 
+                                              "s(deployment_full)"))) 
+fv[, season := factor(season, levels = c("spring", "summer", "fall"))]
+fv[, location := factor(location)]
+
+fv[, .SD[order(-.fitted)][1:3], by = season][,c(1,4,10)]
+
+ggplot(fv, aes(x = season, y = .fitted)) +
+  geom_errorbar(aes(ymin = .lower_ci, ymax = .upper_ci), width=.1) +
+  geom_point(size = 2) +
+  scale_y_continuous(
+    breaks = c(0, 0.5, 1),
+    limits = c(-0.1, 1.1)
+  ) +
+  facet_wrap(location ~.)+
+  stat_bin2d(
+    data = dat_model,
+    aes(x = season, y = plot_bins, fill = after_stat(count), width = after_stat(0.1)),
+    alpha = 0.6,
+    inherit.aes = FALSE
+  ) +
+  scale_fill_viridis_c(name = "Number of\nobservations", 
+                       trans = "log10",
+                       option = "viridis",
+                       oob = scales::squish) +
+  labs(y = "Modelled probability of bat activity", x = "season")+
+  theme_bw(base_size = 16)+
+  theme(
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA)
+  )
+
+
+
 
 #distance to coast
 ds <- data_slice(gam_bin_s,  distance_to_coast = evenly(distance_to_coast), area = levels(area),
@@ -623,6 +716,7 @@ gam_bin_ENV <- bam(formula_E,
                discrete = T, # Uses a fast approximation method (good for large data)
                control = gam.control(trace = T), #for console output
                #select = TRUE # to shrink terms that aren't helping to zero
+               knots = list(julian_day = c(1, 366))
 )
 
 #appraisal:
@@ -722,9 +816,9 @@ ENV_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
   )
 
 ggsave(
-  filename = "plots/ENV_days.pdf",   
+  filename = "plots/ENV_days.png",   
   plot = ENV_days,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 20,                  
   height = 30,
   unit = "cm",
@@ -938,7 +1032,7 @@ formula_P <- Pnat ~
   distance_to_coast:area +
   
   #time variables 
-  s(julian_day, by = area, bs = "cc") +
+  s(julian_day, by = area, bs = "cc", k =12) +
   #random effect of exact date
   s(fac_date, bs = "re")+ 
   #random effect of year on day
@@ -960,6 +1054,7 @@ gam_bin_Pnat <- bam(formula_P,
                discrete = T, # Uses a fast approximation method (good for large data)
                control = gam.control(trace = T), #for console output
                #select = TRUE # to shrink terms that aren't helping to zero
+               knots = list(julian_day = c(1, 366))
 )
 
 #appraisal:
@@ -1274,7 +1369,7 @@ formula_Py <- Ppyg ~
   distance_to_coast:area +
   
   #time variables 
-  s(julian_day, by = area, bs = "cc") +
+  s(julian_day, by = area, bs = "cc", k = 20) +
   #random effect of exact date
   s(fac_date, bs = "re") + 
   #random effect of year on day
@@ -1296,6 +1391,7 @@ gam_bin_Ppyg <- bam(formula_Py,
                     discrete = T, # Uses a fast approximation method (good for large data)
                     control = gam.control(trace = T), #for console output
                     #select = TRUE # to shrink terms that aren't helping to zero
+                    knots = list(julian_day = c(1, 366))
 )
 
 #appraisal:
@@ -1394,9 +1490,9 @@ Ppyg_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
   )
 
 ggsave(
-  filename = "plots/Ppyg_days.pdf",   
+  filename = "plots/Ppyg_days.png",   
   plot = Ppyg_days,             
-  device = cairo_pdf,          # high-quality PDF rendering
+  #device = cairo_pdf,          # high-quality PDF rendering
   width = 20,                  
   height = 30,
   unit = "cm",
@@ -3245,3 +3341,321 @@ ggsave(
   unit = "cm",
   dpi = 300                    
 )
+
+
+#### map estimates ##########
+
+dat_model_m1 = dat_model[location == "AHO" | location == "NSI"]
+
+formula_m <- bats_present ~ 
+  
+  #main effects of area and season
+  area +
+  season +
+  
+  #linear effect of distance to coast
+  distance_to_coast:area +
+  
+  #time variables 
+  season:area +
+  #random effect of exact date
+  s(fac_date, bs = "re")+ 
+  #random effect of year on day
+  # allow bat_year to gently wiggle the pattern -> small k
+  #s(julian_day, bat_year, bs = "fs", k = 10)+  # small k = smoother fit
+  
+  #random effect of deployment nested within station within location
+  s(location, bs = "re") +
+  s(station_full, bs = "re")+ 
+  s(deployment_full, bs = "re")
+
+#full model
+gam_bin_m1 <- bam(formula_m,
+                 family = binomial, 
+                 data = dat_model_m1, 
+                 method = "fREML",
+                 discrete = T, # Uses a fast approximation method (good for large data)
+                 control = gam.control(trace = T), #for console output
+                 #select = TRUE # to shrink terms that aren"t helping to zero
+)
+
+#appraisal:
+sim_res = simulateResiduals(gam_bin_m1)
+plot(sim_res)
+testDispersion(sim_res) #neglectably small disp. value < 1
+testZeroInflation(sim_res)
+
+appraise(
+  gam_bin_m1, 
+  point_alpha = 0.25,
+  method = "simulate",
+  type = 'deviance'
+)
+
+dat_model_m1 %>% 
+  as_tibble %>% 
+  mutate(
+    pred = predict(gam_bin_m1, ., type = "response") %>% 
+      as.vector()
+  ) |> 
+  ggplot(aes(pred, bats_present)) +
+  geom_bin2d(binwidth = 0.1) +
+  stat_summary_bin(fun.data = mean_se) +
+  geom_abline(slope = 1, intercept = 0, color = "firebrick") +
+  scale_fill_viridis_c(trans = "log10")
+
+#model inspection
+summary(gam_bin_m1)
+
+###### estimates ####
+
+
+#Day
+ds <- data_slice(gam_bin_m1, season = "fall", area = "Western Baltic Sea",
+                 distance_to_coast = c(3:80))
+fv <- as.data.table(fitted_values(gam_bin_m1, data = ds, scale = "response", 
+                                  exclude = c("s(fac_date)", 
+                                              "s(location)", 
+                                              "s(station_full)", 
+                                              "s(deployment_full)"))) 
+range_dat <- dat_model_m1[season == "fall" & area == "Western Baltic Sea", .(min_dist = min(distance_to_coast),
+                           max_dist = max(distance_to_coast)), by = area]
+
+# Merge the range info into your prediction data
+fv <- merge(fv, range_dat, by = "area", all.x = TRUE)
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[distance_to_coast >= min_dist & distance_to_coast <= max_dist]
+
+#high_risk = round(fv_trimmed[, min(.fitted)], 2)
+high_risk = round(fv_trimmed[distance_to_coast == 9, .fitted], 2)
+high_risk_lci = round(fv_trimmed[distance_to_coast == 9, .lower_ci], 2)
+high_risk_uci = round(fv_trimmed[distance_to_coast == 9, .upper_ci], 2)
+
+med_risk = 0.1*high_risk
+med_risk_lci = 0.1*high_risk_lci
+med_risk_uci = 0.1*high_risk_uci
+
+low_risk = 0.01*high_risk
+low_risk_lci = 0.01*high_risk_lci
+low_risk_uci = 0.01*high_risk_uci
+
+distances = data.table(risk = c(med_risk, med_risk_lci, med_risk_uci, low_risk, low_risk_lci, low_risk_uci))
+
+cond = c("estimate", "low", "high")
+
+map_estimates = data.table(limit = c("10%","10% lCI","10% uCI",
+                                     "1%","1% lCI", "1% uCI"), 
+                           estimate = numeric(6),
+                           lower_ci = numeric(6),
+                           upper_ci = numeric(6))
+
+f_distance <- function(distance, target_cond, target_prob) {
+  dat_tmp <- data_slice(
+    gam_bin_m1,
+    distance_to_coast = distance,
+    area = "North Sea",
+    season = "fall"
+  )
+  # fitted_values() returns a data frame with .value column
+  pred <- fitted_values(gam_bin_m1, data = dat_tmp, scale = "response",
+                        exclude = c("s(fac_date)", 
+                                    "s(location)", 
+                                    "s(station_full)", 
+                                    "s(deployment_full)"))
+  if(target_cond == "estimate"){
+    return(pred$.fitted - target_prob)
+  } else if (target_cond == "low"){
+    return(pred$.lower_ci - target_prob)
+  } else if (target_cond == "high"){
+    return(pred$.upper_ci - target_prob)
+  }
+  
+}
+
+map_estimates[, value := distances$risk]
+
+for (i in 1:length(distances$risk)){
+  
+  target_prob = distances$risk[i]
+  L <- 1#dat_model_m1[area == "North Sea", min(distance_to_coast)]
+  U <- 150#dat_model_m1[area == "North Sea", max(distance_to_coast)]
+  
+  for (j in 2:4){
+    target_cond = cond[j-1]
+   
+    fL <- f_distance(L, target_cond, target_prob)
+    fU <- f_distance(U, target_cond, target_prob)
+    
+    if (fL * fU <= 0) { #to catch in case CI never reaches value
+      
+      root <- uniroot(
+        function(x) f_distance(x, target_cond = target_cond, target_prob = target_prob),
+        lower = L,
+        upper = U
+      )
+      
+      map_estimates[i, j] <- round(root$root, 2)
+      
+    } else {
+      
+      map_estimates[i, j] <- NA_real_
+    }
+  }
+  
+}
+
+
+
+###### extra
+
+ggplot(fv_trimmed, aes(x = distance_to_coast, y = area, fill = .fitted)) +
+  geom_tile() +
+  scale_fill_viridis_c(option = "plasma", name = ".fitted") +
+  theme_minimal(base_size = 14) +
+  facet_grid(season~.)
+labs(
+  title = "Predicted values (.fitted) by distance to coast and area",
+  x = "Distance to coast",
+  y = "Area")
+
+ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted, color = area)) +
+  geom_line(size = 1) +
+  geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci, fill = area), alpha = 0.2, color = NA) +
+  theme_minimal() +
+  scale_color_viridis_d() +
+  scale_fill_viridis_d() +
+  facet_grid(season~.)
+labs(
+  title = "Predicted .fitted values vs. distance to coast",
+  x = "Distance to coast",
+  y = ".fitted")
+
+#### 
+formula_m2 <- bats_present ~
+  
+  #main effects of area and season
+  area +
+  season +
+  
+  #linear effect of distance to coast
+  te(long, lat, by = area, bs= "tp")+
+  
+  #time variables
+  season:area +
+  #random effect of exact date
+  s(fac_date, bs = "re") +
+  #random effect of year on day
+  # allow bat_year to gently wiggle the pattern -> small k
+  #s(julian_day, bat_year, bs = "fs", k = 10)+  # small k = smoother fit
+  
+  #random effect of deployment nested within station within location
+  s(location, bs = "re") +
+  s(station_full, bs = "re") +
+  s(deployment_full, bs = "re")
+
+#full model
+gam_bin_m2 <- bam(
+  formula_m2,
+  family = binomial,
+  data = dat_model_m1,
+  method = "fREML",
+  discrete = T,
+  # Uses a fast approximation method (good for large data)
+  control = gam.control(trace = T),
+  #for console output
+  #select = TRUE # to shrink terms that aren"t helping to zero
+)
+
+#appraisal:
+sim_res = simulateResiduals(gam_bin_m2)
+plot(sim_res)
+testDispersion(sim_res) #neglectably small disp. value < 1
+testZeroInflation(sim_res)
+
+appraise(gam_bin_m2,
+         point_alpha = 0.25,
+         method = "simulate",
+         type = 'deviance')
+
+dat_model_m1 %>%
+  as_tibble %>%
+  mutate(pred = predict(gam_bin_m2, ., type = "response") %>%
+           as.vector()) |>
+  ggplot(aes(pred, bats_present)) +
+  geom_bin2d(binwidth = 0.1) +
+  stat_summary_bin(fun.data = mean_se) +
+  geom_abline(slope = 1,
+              intercept = 0,
+              color = "firebrick") +
+  scale_fill_viridis_c(trans = "log10")
+
+#model inspection
+summary(gam_bin_m2)
+k.check(gam_bin_m2)
+
+### estimates 
+
+
+#Day
+ds <- data_slice(
+  gam_bin_m2,
+  season = levels(season),
+  area = levels(area),
+  lat = evenly(lat),
+  long = evenly(long)
+)
+fv <- as.data.table(fitted_values(
+  gam_bin_m2,
+  data = ds,
+  scale = "response",
+  exclude = c(
+    "s(fac_date)",
+    "s(location)",
+    "s(station_full)",
+    "s(deployment_full)"
+  )
+))
+
+fv[, season := factor(season, levels = c("spring", "summer", "fall"))]
+fv[, area := factor(area, levels = c("North Sea", "Western Baltic Sea"))]
+
+range_dat <- dat_model_m1[, .(min_lat = min(lat),
+                              max_lat = max(lat),
+                              min_long = min(long),
+                              max_long = max(long)), by = area]
+
+# Merge the range info into your prediction data
+fv <- merge(fv, range_dat, by = "area", all.x = TRUE)
+
+# Keep only predictions within the observed range for that area
+fv_trimmed <- fv[(lat >= min_lat &
+                   lat <= max_lat) &
+                   (long >= min_long &
+                      long <= max_long)]
+
+fv_trimmed[, c("fac_date", "location", "station_full", "deployment_full") := NULL]
+
+ggplot(fv_trimmed, aes(x = long, y = lat, fill = .fitted)) +
+  geom_tile() +
+  scale_fill_viridis_c(option = "plasma", trans = "log", name = "Fitted") +
+  facet_wrap(.~ season) +
+  theme_minimal(base_size = 14) +
+  coord_fixed()+
+  labs(
+    title = "Predicted occurrence by latitude and longitude",
+    x = "Longitude",
+    y = "Latitude"
+  )
+
+ggplot(fv_trimmed, aes(x = long, y = lat)) +
+  geom_tile(aes(fill = .fitted)) +
+  geom_contour(aes(z = .se), color = "black", alpha = 0.4, bins = 4) +
+  scale_fill_viridis_c(option = "plasma", trans = "log", name = "Fitted") +
+  coord_fixed() +
+  facet_wrap(~ season) +
+  theme_minimal() +
+  labs(
+    title = "Predicted .fitted with uncertainty contours",
+    subtitle = "Contours = standard error levels"
+  )
