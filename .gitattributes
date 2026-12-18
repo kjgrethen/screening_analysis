@@ -1,0 +1,15 @@
+# Normalise line endings: stored as LF in the repo, native on checkout
+* text=auto
+
+# R and project files always as text
+*.R    text
+*.Rmd  text
+*.Rproj text
+*.md   text
+
+# Binary files
+*.RData binary
+*.rds   binary
+*.png   binary
+*.jpg   binary
+*.pdf   binary

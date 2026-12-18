@@ -47,3 +47,17 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+# ---- Project-specific ----
+
+# Private input data (output of Simeon Quirinius Smeele's pipeline; not shared)
+*.RData
+*.rda
+*.rds
+
+# Generated outputs (recreated by analysis.R)
+plots/
+*.csv
+*.png
+*.jpg
+*.pdf

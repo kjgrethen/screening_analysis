@@ -1,3 +1,27 @@
+#### POST-PUBLICATION CORRECTIONS ################################################
+# This script supports DCE Scientific Report No. 691: Smeele SQ, Grethen KJ, Brinkløv SMM,
+# Fjederholt ET, Elmeros M (2026) Modelling offshore bat activity over Danish waters.
+# The fixes below were made on 2026-12-17, after publication. Each is marked in the code
+# with '>>> POST-PUBLICATION FIX n'; the original lines are kept as comments.
+# Search for 'POST-PUBLICATION FIX' to find them.
+#
+#  n  What                                              Affects the report?
+#  1  Year-model labels KFII/KGO swapped                YES - Section 3.7 location names
+#  2  julian_day off by one -> season boundaries        Minor - 1.8 % of nights change season
+#  3  Fig 3.11 squares showed all bats, not ENV         Figure only (Fig. 3.11)
+#  4  Fig 3.9 WB fall wind-direction colour scale       Figure only (Fig. 3.9)
+#  5  CIs set to zero where .se > 50                    Figure only (Fig. 3.6 ENV, Ppyg)
+#  6  Map baseline restored to minimum (report method)  No - report is correct
+#  7  Ppyg distance plot used the Pnat model            No
+#  8  Ppip plots labelled 'Ppyg'                        No
+#  9  mean_dist undefined                               No
+# 10  Station-type pairs() on the year model            No
+# 11  Precipitation predictions did not fix wind speed  No
+#
+# Because of fixes 2 and 5, re-running this script will not reproduce the published
+# figures and numbers exactly.
+####################################################################################
+
 #clear workspace
 rm(list = ls())
 
@@ -31,7 +55,23 @@ dat_model[, location:= as.factor(location)]
 dat_model[, station_type := as.factor(station_type)]
 # Add Julian date as continuous and year as integer
 dat_model[, date := as.IDate(night, tz = "UTC")]
-dat_model[, julian_day := yday(date)+1] #plus one because starts counting at 0
+# >>> POST-PUBLICATION FIX 2 (2026-12-17): day of year was off by one, shifting all season boundaries
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   julian_day was yday(date) + 1, but data.table::yday() already starts at 1 (1 Jan = 1).
+#   All season limits were therefore one day early (two days in the leap year 2024): 15 May was
+#   counted as summer, 15 Aug as fall, 31 Oct was dropped and 28 Feb was included as spring.
+#   Seasons are now set from the calendar date exactly as defined in report Section 2.5.
+# Effect on the published report:
+#   490 of 27,486 station-nights (1.8 %) changed season, 38 of them with bats (incl. 15 Western
+#   Baltic and 9 Fehmarn Belt bat-nights that were counted as fall instead of summer).
+#   Figs 3.2-3.5: x-axis shifted by one day. Figs 3.6, 3.7, 3.9, 3.10, 3.11, Sections 3.4-3.7:
+#   slightly different data subsets. Re-fitting the sensitivity-map model with correct seasons gives
+#   21.7 km [4.2, 41.7] and 67.9 km [47.3, 109.0] vs published 21 [3, 40] and 67 [47, 108].
+#   The other models were not re-fitted; no change in conclusions is expected.
+# Original code is kept below as comments marked '[FIX 2] original:'.
+# [FIX 2] original: dat_model[, julian_day := yday(date)+1] #plus one because starts counting at 0
+dat_model[, julian_day := yday(date)] # data.table::yday() starts at 1 (1 Jan = 1)
 dat_model[, year := factor(year(date), ordered = TRUE)]
 
 dat_model[, fac_date := as.factor(date)]
@@ -40,10 +80,18 @@ dat_model[,area := factor(area, levels = c("Nordsø", "Nordlig Kattegat", "Sydli
                          labels = c("North Sea", "Northern Kattegat", "Southern Kattegat", 
                                     "Eastern Baltic Sea", "Western Baltic Sea", "Fehmarn Belt"))]
 
-dat_model[, season := factor(ifelse((julian_day >= 60 & julian_day <= 135), "spring", #01.03 - 15.05.
-                                  ifelse((julian_day >= 136 & julian_day <= 227), "summer", #16.05. - 15.08.
-                                    ifelse((julian_day >= 228 & julian_day <= 304), "fall", "winter"))), # 16.08.-31.10.
-                                     levels = c("spring", "summer", "fall", "winter"))] 
+# [FIX 2] seasons from the calendar date (see header above)
+# [FIX 2] original: dat_model[, season := factor(ifelse((julian_day >= 60 & julian_day <= 135), "spring", #01.03 - 15.05.
+# [FIX 2] original:                                   ifelse((julian_day >= 136 & julian_day <= 227), "summer", #16.05. - 15.08.
+# [FIX 2] original:                                     ifelse((julian_day >= 228 & julian_day <= 304), "fall", "winter"))), # 16.08.-31.10.
+# [FIX 2] original:                                      levels = c("spring", "summer", "fall", "winter"))] 
+dat_model[, season := {
+  md <- month(date) * 100L + mday(date)   # e.g. 1 March = 301, 15 May = 515
+  factor(ifelse(md >= 301 & md <= 515, "spring",              # 01.03. - 15.05.
+         ifelse(md >= 516 & md <= 815, "summer",              # 16.05. - 15.08.
+         ifelse(md >= 816 & md <= 1031, "fall", "winter"))),  # 16.08. - 31.10.
+         levels = c("spring", "summer", "fall", "winter"))
+}]
 
 #remove season and year from location
 dat_model[, location_full := location]
@@ -302,10 +350,21 @@ td %>%
 ds <- data_slice(gam_bin, 
                    julian_day = evenly(dat_model$julian_day), 
                    area = levels(dat_model$area))
-# Merge mean distance into ds by area
-ds <- merge(ds, mean_dist, by = "area", all.x = TRUE)
-# Replace distance_to_coast with the area-specific mean
-ds[, distance_to_coast := mean_dist]
+# >>> POST-PUBLICATION FIX 9 (2026-12-17): mean_dist was never defined
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   This exploratory step stopped with an error.
+# Effect on the published report:
+#   None: exploratory section, not used in the report.
+# Original code is kept below as comments marked '[FIX 9] original:'.
+# [FIX 9] original: # Merge mean distance into ds by area
+# [FIX 9] original: ds <- merge(ds, mean_dist, by = "area", all.x = TRUE)
+# [FIX 9] original: # Replace distance_to_coast with the area-specific mean
+# [FIX 9] original: ds[, distance_to_coast := mean_dist]
+mean_dist <- dat_model[, .(mean_dist = mean(distance_to_coast)), by = area]
+ds <- merge(as.data.table(ds), mean_dist, by = "area", all.x = TRUE)
+ds[, distance_to_coast := mean_dist][, mean_dist := NULL]
+# <<< END POST-PUBLICATION FIX 9
 
 
 ##### across seasons and species ##########
@@ -435,6 +494,7 @@ ggsave(
   dpi = 300                    
 )
 
+
 # test within WB whether AHO higher than other locations
 
 ds <- data_slice(gam_bin_s, season = levels(season), area = "Western Baltic Sea", location = levels(location),
@@ -545,6 +605,68 @@ ggsave(
   dpi = 300                    
 )
 
+###### extra extractions ----------------------------
+
+#extract station wise prediction for KFI
+
+dat_model_KFI = dat_model[location == "KFI",]
+fac_cols <- names(dat_model_KFI)[sapply(dat_model_KFI, is.factor)]
+
+dat_model_KFI[, (fac_cols) := lapply(.SD, droplevels), .SDcols = fac_cols]
+
+dat_model_KFI[, .(n_days = .N, early = min(date), late = max(date)), by = .(station, year)]
+
+ggplot(dat_model_KFI, aes(x = julian_day, y = bats_present))+
+  geom_point()+
+  geom_smooth(method = "gam")+
+  facet_grid(year~station)+
+  ylim(0, 1)
+
+observed_combos <- dat_model_KFI |>
+  distinct(area, location, station_type, distance_to_coast, station_full) |>
+  mutate(fac_date = dat_model_KFI$fac_date[1],
+         deployment_full = dat_model_KFI$deployment_full[1],
+         season = "fall")
+
+fv <- fitted_values(gam_bin_s, data =  observed_combos, scale = "response", 
+                    exclude = c("s(fac_date)",  "s(deployment_full)")) |>
+  arrange(desc(.fitted))|>
+  select(station_full, station_type, distance_to_coast, .fitted, .lower_ci, .upper_ci)
+
+fwrite(fv, "KFI_fall_per_station.csv")
+
+
+#extract station wise prediction for NO
+
+dat_model_NO = dat_model[location == "NO",]
+fac_cols <- names(dat_model_NO)[sapply(dat_model_NO, is.factor)]
+
+dat_model_NO[, (fac_cols) := lapply(.SD, droplevels), .SDcols = fac_cols]
+
+dat_model_NO[, .(n_days = .N, early = min(date), late = max(date)), by = .(station, year)]
+
+ggplot(dat_model_NO, aes(x = julian_day, y = bats_present))+
+  geom_point()+
+  geom_smooth(method = "gam")+
+  facet_wrap(.~station)+
+  ylim(0, 1)+
+  xlim(0, 365)
+
+observed_combos <- dat_model_NO |>
+  distinct(area, location, station_type, distance_to_coast, station_full) |>
+  mutate(fac_date = dat_model_NO$fac_date[1],
+         deployment_full = dat_model_NO$deployment_full[1],
+         season = "fall")
+
+fv <- fitted_values(gam_bin_s, data =  observed_combos, scale = "response", 
+                    exclude = c("s(fac_date)",  "s(deployment_full)")) |>
+  arrange(desc(.fitted))|>
+  select(station_full, station_type, distance_to_coast, .fitted, .lower_ci, .upper_ci)
+
+fwrite(fv, "NO_fall_per_station.csv")
+
+
+
 ##### across years and species ##########
 
 #inspect distribution
@@ -552,8 +674,26 @@ dat_model[, .(dates = length(unique(date)), calls = sum(bats_present == 1)), by 
 dat_model[, .N, by = .(year, area)][order(year),]
 
 dat_model_year = dat_model[location %in% c("NSI", "KGO", "KFII", "HOO") & year != "2025",]
+# >>> POST-PUBLICATION FIX 1 (2026-12-17): location labels in the yearly-variation model were swapped
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   KFII was labelled 'Kattegat II' and KGO 'Kriegers Flak II'. In dat_model, KFII lies in the
+#   Western Baltic Sea (Kriegers Flak) and KGO in the Southern Kattegat; KGO's 1,727 nights match
+#   the 'Kattegat' row of report Table 3.1. Labels are now KFII = Kriegers Flak II, KGO = Kattegat.
+# Effect on the published report:
+#   Section 3.7 (and the location list in 2.5.5): the odds ratios of these two locations are
+#   attached to the wrong names, assuming they were taken from the labelled emmeans output
+#   (the year model was not re-run for this check). Corrected reading:
+#     Kattegat:         OR = 2.8,  CI = [1.40, 5.59], p = 0.004
+#     Kriegers Flak II: OR = 1.47, CI = [1.04, 2.07], p = 0.03
+#   'especially for Kriegers Flak II' should read 'especially for Kattegat'.
+#   North Sea I and southern Hesselø are unaffected. The model itself is unchanged.
+# Original code is kept below as comments marked '[FIX 1] original:'.
+# [FIX 1] original: dat_model_year[, location := factor(location, levels = c("NSI", "KFII", "KGO", "HOO"),
+# [FIX 1] original:                         labels = c("North Sea I", "Kattegat II","Kriegers Flak II", "Southern Hesselhø"))]
 dat_model_year[, location := factor(location, levels = c("NSI", "KFII", "KGO", "HOO"),
-                        labels = c("North Sea I", "Kattegat II","Kriegers Flak II", "Southern Hesselhø"))]
+                        labels = c("North Sea I", "Kriegers Flak II", "Kattegat", "Southern Hesselhø"))]
+# <<< END POST-PUBLICATION FIX 1
 
 formula_y <- bats_present ~ 
   
@@ -629,13 +769,17 @@ confint(emm_pairs, level = 0.95)
 ds <- data_slice(gam_bin_y, year = levels(year), location = levels(location),
                  distance_to_coast = 10)
 fv <- as.data.table(fitted_values(gam_bin_y, data = ds, scale = "response", 
-                                  exclude = c("s(julian_day):locationNorth Sea I","s(julian_day):locationKattegat II",
+# [FIX 1] smooth names follow the corrected labels (otherwise the smooth is silently not excluded)
+# [FIX 1] original:                                   exclude = c("s(julian_day):locationNorth Sea I","s(julian_day):locationKattegat II",
+                                  exclude = c("s(julian_day):locationNorth Sea I","s(julian_day):locationKattegat",
                                               "s(julian_day):locationKriegers Flak II","s(julian_day):locationSouthern Hesselhø",
                                               "s(location)", 
                                               "s(station_full)", 
                                               "s(deployment_full)"))) 
 fv[, year := as.factor(year)]
-fv[, location := factor(location, levels = c("North Sea I", "Kattegat II","Kriegers Flak II", "Southern Hesselhø"))]
+# [FIX 1] plotting order follows the corrected labels
+# [FIX 1] original: fv[, location := factor(location, levels = c("North Sea I", "Kattegat II","Kriegers Flak II", "Southern Hesselhø"))]
+fv[, location := factor(location, levels = c("North Sea I", "Kriegers Flak II", "Kattegat", "Southern Hesselhø"))]
 
 # Compute the years for each area in the observed data
 range_dat <- dat_model_year[, .(u_y = (unique(year))), 
@@ -917,7 +1061,21 @@ range_dat <- dat_model[, .(u_s = (unique(season))),
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv[paste(area, season) %in% range_dat$p_us,]
 
-fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
+# >>> POST-PUBLICATION FIX 5 (2026-12-17): confidence intervals were set to zero where the standard error was very large
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   Predictions with .se > 50 (logit scale) had their CI replaced by [0, 0]. These are
+#   area-season cells with (almost) no detections, where the true CI is uninformative (about 0-1).
+#   Showing [0, 0] suggests a precise zero. The CI is now shown as estimated.
+# Effect on the published report:
+#   Fig. 3.6, ENV and Ppyg columns: likely the cells without detections, i.e. North Sea spring
+#   (ENV, Ppyg) and Eastern Baltic Sea spring (Ppyg), drawn without their wide CI.
+#   Point estimates and conclusions are not affected. Same change also made for the
+#   ENV distance plot and the Ppip plots, which are not in the report.
+# Original code is kept below as comments marked '[FIX 5] original:'.
+# [FIX 5] (ENV by season; Fig. 3.6, ENV column)
+# [FIX 5] original: fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
+# <<< END POST-PUBLICATION FIX 5
 
 ENV_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
   geom_errorbar(aes(ymin = .lower_ci, ymax = .upper_ci), width=.1) +
@@ -982,7 +1140,9 @@ range_dat <- dat_model[, .(u_s = (unique(season))),
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv_trimmed[paste(area, season) %in% range_dat$p_us,]
 
-fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
+# [FIX 5] see FIX 5 header above (ENV by season): CI no longer set to zero
+# [FIX 5] (ENV distance to coast; not shown in the report)
+# [FIX 5] original: fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
 
 ENV_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)) +
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
@@ -1590,7 +1750,9 @@ range_dat <- dat_model[, .(u_s = (unique(season))),
 
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv[paste(area, season) %in% range_dat$p_us,]
-fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
+# [FIX 5] see FIX 5 header above (ENV by season): CI no longer set to zero
+# [FIX 5] (Ppyg by season; Fig. 3.6, Ppyg column)
+# [FIX 5] original: fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
 
 Ppyg_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
   geom_errorbar(aes(ymin = .lower_ci, ymax = .upper_ci), width=.1) +
@@ -1628,9 +1790,21 @@ ggsave(
 )
 
 #distance to coast
-ds <- data_slice(gam_bin_Pnats,  distance_to_coast = evenly(distance_to_coast), area = levels(area),
+# >>> POST-PUBLICATION FIX 7 (2026-12-17): Ppyg distance-to-coast plot was made from the Pnat model
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   This block (copied from Pnat) used gam_bin_Pnats, Pnat observations and the Pnat label,
+#   and overwrote the Pnat_season_distance object.
+# Effect on the published report:
+#   None: plots/Ppyg_season_distance.pdf is not used in the report.
+# Original code is kept below as comments marked '[FIX 7] original:'.
+# [FIX 7] original: ds <- data_slice(gam_bin_Pnats,  distance_to_coast = evenly(distance_to_coast), area = levels(area),
+ds <- data_slice(gam_bin_Ppygs,  distance_to_coast = evenly(distance_to_coast), area = levels(area),
+# <<< END POST-PUBLICATION FIX 7
                  season = levels(season))
-fv <- as.data.table(fitted_values(gam_bin_Pnats, data = ds, scale = "response", 
+# [FIX 7]
+# [FIX 7] original: fv <- as.data.table(fitted_values(gam_bin_Pnats, data = ds, scale = "response", 
+fv <- as.data.table(fitted_values(gam_bin_Ppygs, data = ds, scale = "response", 
                                   exclude = c("s(fac_date)",
                                               "s(station_type):areaFehmarn Belt","s(station_type):areaNorthern Kattegat",
                                               "s(station_type):areaNorth Sea","s(station_type):areaEastern Baltic Sea",
@@ -1655,7 +1829,9 @@ range_dat <- dat_model[, .(u_s = (unique(season))),
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv_trimmed[paste(area, season) %in% range_dat$p_us,]
 
-Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)) +
+# [FIX 7]
+# [FIX 7] original: Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)) +
+Ppyg_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted)) +
   geom_ribbon(aes(ymin = .lower_ci, ymax = .upper_ci), alpha = 0.2) +
   geom_line(size = 0.7) +
   facet_grid(area~season)+
@@ -1665,7 +1841,9 @@ Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted
   ) +
   stat_bin2d(
     data = dat_model,
-    aes(x = distance_to_coast, y = plot_bins_Pnat, fill = after_stat(count)),
+# [FIX 7]
+# [FIX 7] original:     aes(x = distance_to_coast, y = plot_bins_Pnat, fill = after_stat(count)),
+    aes(x = distance_to_coast, y = plot_bins_Ppyg, fill = after_stat(count)),
     alpha = 0.6,
     binwidth = c(1, 0.05),
     inherit.aes = FALSE
@@ -1674,7 +1852,9 @@ Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
-  labs(y = "Modelled probability of Pnat activity", x = "Distance to coast")+
+# [FIX 7]
+# [FIX 7] original:   labs(y = "Modelled probability of Pnat activity", x = "Distance to coast")+
+  labs(y = "Modelled probability of Ppyg activity", x = "Distance to coast")+
   theme_bw()+
   theme_bw(base_size = 16)+
   theme(
@@ -1684,7 +1864,9 @@ Pnat_season_distance = ggplot(fv_trimmed, aes(x = distance_to_coast, y = .fitted
 
 ggsave(
   filename = "plots/Ppyg_season_distance.pdf",   
-  plot = Pnat_season_distance,             
+# [FIX 7]
+# [FIX 7] original:   plot = Pnat_season_distance,             
+  plot = Ppyg_season_distance,             
   device = cairo_pdf,          # high-quality PDF rendering
   width = 35,                  
   height = 30,
@@ -1784,7 +1966,9 @@ fv <- merge(fv, range_dat, by = "area", all.x = TRUE)
 
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv[julian_day >= min_day & julian_day <= max_day]
-fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
+# [FIX 5] see FIX 5 header above (ENV by season): CI no longer set to zero
+# [FIX 5] (Ppip day of year; not shown in the report)
+# [FIX 5] original: fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
 
 Ppip_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
   # ADD VERTICAL DASHED LINES:
@@ -1815,7 +1999,16 @@ Ppip_days = ggplot(fv_trimmed, aes(x = julian_day, y = .fitted)) +
                        #breaks = c(1, 10, 100, 500),
                        option = "viridis",
                        oob = scales::squish) +
-  labs(y = "Modelled probability of Ppyg activity", x = "Julian calendar day")+
+# >>> POST-PUBLICATION FIX 8 (2026-12-17): Ppip plots were labelled 'Ppyg'
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   Copy-paste label in the Ppip plots.
+# Effect on the published report:
+#   None: the Ppip plots are not in the report.
+# Original code is kept below as comments marked '[FIX 8] original:'.
+# [FIX 8] original:   labs(y = "Modelled probability of Ppyg activity", x = "Julian calendar day")+
+  labs(y = "Modelled probability of Ppip activity", x = "Julian calendar day")+
+# <<< END POST-PUBLICATION FIX 8
   theme_bw(base_size = 16) +
   theme(
     panel.grid = element_blank(),
@@ -1923,7 +2116,9 @@ range_dat <- dat_model[, .(u_s = (unique(season))),
 
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv[paste(area, season) %in% range_dat$p_us,]
-fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
+# [FIX 5] see FIX 5 header above (ENV by season): CI no longer set to zero
+# [FIX 5] (Ppip by season; not shown in the report)
+# [FIX 5] original: fv_trimmed[.se >50, c(".lower_ci", ".upper_ci") := 0]
 
 Ppip_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
   geom_errorbar(aes(ymin = .lower_ci, ymax = .upper_ci), width=.1) +
@@ -1943,7 +2138,9 @@ Ppip_season = ggplot(fv_trimmed, aes(x = season, y = .fitted)) +
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish) +
-  labs(y = "Modelled probability of Ppyg activity", x = "Season")+
+# [FIX 8] see FIX 8 above
+# [FIX 8] original:   labs(y = "Modelled probability of Ppyg activity", x = "Season")+
+  labs(y = "Modelled probability of Ppip activity", x = "Season")+
   theme_bw(base_size = 16)+
   theme(
     panel.grid = element_blank(),
@@ -2214,7 +2411,17 @@ NS_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)
 
 #Precipitation
 ds <- data_slice(gam_bin_NS_w_fall, precip = evenly(precip), 
-                 distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+# >>> POST-PUBLICATION FIX 11 (2026-12-17): precipitation predictions did not fix wind speed
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   Report Section 2.5.3 fixes wind speed at 3 m/s; the precipitation slices left it at the
+#   data_slice() default.
+# Effect on the published report:
+#   None: precipitation effects are not shown in the report.
+# Original code is kept below as comments marked '[FIX 11] original:'.
+# [FIX 11] original:                  distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+                 distance_to_coast = 10, mean_temp = 18, wind_speed = 3, wind_direction = 0)
+# <<< END POST-PUBLICATION FIX 11
 fv <- as.data.table(fitted_values(gam_bin_NS_w_fall, data = ds, scale = "response", 
                                   exclude = c("s(wind_direction)",
                                               "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
@@ -2461,7 +2668,9 @@ SK_spring_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitte
 
 #Precipitation
 ds <- data_slice(gam_bin_SK_w_spring, precip = evenly(precip), 
-                 distance_to_coast = 10, mean_temp = 10, wind_direction = 0)
+# [FIX 11]
+# [FIX 11] original:                  distance_to_coast = 10, mean_temp = 10, wind_direction = 0)
+                 distance_to_coast = 10, mean_temp = 10, wind_speed = 3, wind_direction = 0)
 fv <- as.data.table(fitted_values(gam_bin_SK_w_spring, data = ds, scale = "response", 
                                   exclude = c("s(wind_direction)",
                                               "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
@@ -2650,7 +2859,9 @@ SK_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)
 
 #Precipitation
 ds <- data_slice(gam_bin_SK_w_fall, precip = evenly(precip), 
-                 distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+# [FIX 11]
+# [FIX 11] original:                  distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+                 distance_to_coast = 10, mean_temp = 18, wind_speed = 3, wind_direction = 0)
 fv <- as.data.table(fitted_values(gam_bin_SK_w_fall, data = ds, scale = "response", 
                                   exclude = c("s(wind_direction)",
                                               "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
@@ -3048,7 +3259,18 @@ WB_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)
                        trans = "log10",
                        option = "viridis",
                        oob = scales::squish,
-                       #limits = c(1, 450)
+# >>> POST-PUBLICATION FIX 4 (2026-12-17): colour scale of the Western Baltic fall wind-direction panel
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   The fill limits were commented out for this panel only, so its colours were scaled to its own
+#   counts (up to 835) while the combined figure shows one shared legend (1-450).
+# Effect on the published report:
+#   Fig. 3.9, bottom-right panel: colours of the observed-value squares did not match the legend.
+#   Model results are not affected.
+# Original code is kept below as comments marked '[FIX 4] original:'.
+# [FIX 4] original:                        #limits = c(1, 450)
+                       limits = c(1, 450)
+# <<< END POST-PUBLICATION FIX 4
                        ) +
   labs(y = "Modelled probability of bat activity", x = "Wind direction")+
   theme_bw(base_size = 16)+
@@ -3060,7 +3282,9 @@ WB_fall_wind_direction = ggplot(fv, aes(x = wind_direction_shifted, y = .fitted)
 
 #Precipitation
 ds <- data_slice(gam_bin_WB_w_fall, precip = evenly(precip), 
-                 distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+# [FIX 11]
+# [FIX 11] original:                  distance_to_coast = 10, mean_temp = 18, wind_direction = 0)
+                 distance_to_coast = 10, mean_temp = 18, wind_speed = 3, wind_direction = 0)
 fv <- as.data.table(fitted_values(gam_bin_WB_w_fall, data = ds, scale = "response", 
                                   exclude = c("s(wind_direction)",
                                               "s(fac_date)", "s(location)", "s(station_full)", "s(deployment_full)"))) 
@@ -3292,7 +3516,17 @@ OR_CI       # ~1.43
 
 emm_ST <- emmeans(gam_bin_ST, ~ station_type, 
                         type = "response")
-emm_pairs <- pairs(emm_loc_year, by = "location", type = "response")
+# >>> POST-PUBLICATION FIX 10 (2026-12-17): station-type contrasts were computed on the year model
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   Leftover copy: pairs() was called on emm_loc_year instead of emm_ST.
+# Effect on the published report:
+#   None: the odds ratio in Section 3.6 was computed by hand above (exp(beta)) and agrees with
+#   the raw ENV counts (OR 4.02).
+# Original code is kept below as comments marked '[FIX 10] original:'.
+# [FIX 10] original: emm_pairs <- pairs(emm_loc_year, by = "location", type = "response")
+emm_pairs <- pairs(emm_ST, type = "response")
+# <<< END POST-PUBLICATION FIX 10
 
 # Get confidence intervals
 confint(emm_pairs, level = 0.95) 
@@ -3317,7 +3551,18 @@ KFI_type = ggplot(fv, aes(x = station_type, y = .fitted)) +
   ) +
   stat_bin2d(
     data = dat_model_ST,
-    aes(x = station_type, y = plot_bins, fill = after_stat(count), width = after_stat(0.1)),
+# >>> POST-PUBLICATION FIX 3 (2026-12-17): observed values in the recording-height plot showed all bats, not ENV
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   The model is for ENV, but the coloured squares used plot_bins (any bat present).
+# Effect on the published report:
+#   Fig. 3.11 only: the transition-piece squares showed 18 nights present / 126 absent instead
+#   of 11 / 133 for ENV. Nacelle squares are unchanged (6 / 292). The model, the odds ratio
+#   (4.01, CI [1.43, 11.25], p = 0.008) and the predicted values are not affected.
+# Original code is kept below as comments marked '[FIX 3] original:'.
+# [FIX 3] original:     aes(x = station_type, y = plot_bins, fill = after_stat(count), width = after_stat(0.1)),
+    aes(x = station_type, y = plot_bins_ENV, fill = after_stat(count), width = after_stat(0.1)),
+# <<< END POST-PUBLICATION FIX 3
     alpha = 0.6,
     inherit.aes = FALSE
   ) +
@@ -3427,10 +3672,30 @@ fv <- merge(fv, range_dat, by = "area", all.x = TRUE)
 # Keep only predictions within the observed range for that area
 fv_trimmed <- fv[distance_to_coast >= min_dist & distance_to_coast <= max_dist]
 
-#high_risk = round(fv_trimmed[, min(.fitted)], 2)
-high_risk = round(fv_trimmed[distance_to_coast == 9, .fitted], 2)
-high_risk_lci = round(fv_trimmed[distance_to_coast == 9, .lower_ci], 2)
-high_risk_uci = round(fv_trimmed[distance_to_coast == 9, .upper_ci], 2)
+# >>> POST-PUBLICATION FIX 6 (2026-12-17): high-sensitivity baseline restored to the method used in the report
+# Changed after publication of DCE Scientific Report No. 691 (Smeele et al. 2026).
+# Problem:
+#   Report Section 2.5.2 uses the minimum predicted Aflandshage probability over distance as the
+#   baseline. Commit 84ddfe8 (18 Dec 2025) used the prediction at 9 km and rounded it to two
+#   decimals. Re-fitting shows that the published numbers come from the unrounded minimum,
+#   which lies at 7 km; that code was never committed. This restores it.
+# Effect on the published report:
+#   None: the report is correct. With this code, map_estimates reproduces the published values:
+#     10 %: 21.0 km (row '10%', estimate), CI 3.5 (row '10% uCI', lower_ci) to 40.8
+#           (row '10% lCI', upper_ci)  -> published as 21 [3, 40]
+#      1 %: 67.6 km, CI 47.1 to 108.6                              -> published as 67 [47, 108]
+#   The 9 km / rounded version gave 18.0 [1.6, 35.4] and 64.6 [46.0, 102.3].
+#   Note: the report truncated rather than rounded; rounded it would be 21 [4, 41] and 68 [47, 109].
+# Original code is kept below as comments marked '[FIX 6] original:'.
+# [FIX 6] original: #high_risk = round(fv_trimmed[, min(.fitted)], 2)
+# [FIX 6] original: high_risk = round(fv_trimmed[distance_to_coast == 9, .fitted], 2)
+# [FIX 6] original: high_risk_lci = round(fv_trimmed[distance_to_coast == 9, .lower_ci], 2)
+# [FIX 6] original: high_risk_uci = round(fv_trimmed[distance_to_coast == 9, .upper_ci], 2)
+ref_row <- fv_trimmed[which.min(.fitted)]  # minimum over the observed Aflandshage fall range (7 km)
+high_risk     = ref_row$.fitted
+high_risk_lci = ref_row$.lower_ci
+high_risk_uci = ref_row$.upper_ci
+# <<< END POST-PUBLICATION FIX 6
 
 med_risk = 0.1*high_risk
 med_risk_lci = 0.1*high_risk_lci
